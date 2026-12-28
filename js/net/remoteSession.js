@@ -41,7 +41,7 @@ export class RemoteSession {
     } else if (type === 'k') {
       this.view = new LiveView(v[0]);
       this.emit('live', this.view);
-    } else if (type === 'l') this.view?.receive([type, ...v]);
+    } else if (type === 'l' || type === 'q') this.view?.receive([type, ...v]);
     else if (type === 'd' && this.view) {
       this.view.result = v[0];
       this.emit('day');

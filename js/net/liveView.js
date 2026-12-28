@@ -82,6 +82,12 @@ class RemoteMatch {
     s.off = off.map((id) => this.man(id));
   }
 
+  /** Seitenwechsel wie in Match.flip() */
+  turn(half) {
+    if (half % 2 !== this.half % 2) for (const s of this.s) for (const q of s.on) { q.x = L - q.x; q.y = W - q.y; }
+    this.half = half;
+  }
+
   setFit(fit) {
     this.s.forEach((s, i) => [...s.on, ...s.bench].forEach((q, j) => { q.fit = fit[i][j] ?? q.fit; }));
   }
@@ -97,6 +103,7 @@ class RemoteMatch {
   /** Beginnt einen Zug und liefert ihn in der Form von Match.step(). */
   take(raw) {
     const g = unpackMove(raw);
+    this.turn(g.half);
     let i = 0;
     for (const s of this.s) {
       for (const q of s.on) {
@@ -124,6 +131,8 @@ export class LiveView {
     Object.assign(this.match.s[start.me], { tac: start.tac, auto: start.auto });
     this.log = this.match.events(start.log);
     [this.match.s[0].g, this.match.s[1].g] = start.score;
+    Object.assign(this, { watch: start.watch, cup: start.cup, kind: start.pk, ask: start.ask, asked: null });
+    this.match.s[start.me].talked = start.talked;
     this.others = start.others.map(([lg, f]) => ({ lg, f, m: null }));
     this.started = start.t > start.kick;
     this.pause = start.pause;
@@ -135,7 +144,8 @@ export class LiveView {
     this.result = null;
   }
 
-  receive([, t, items, others]) {
+  receive([type, t, items, others]) {
+    if (type === 'q') { this.ask = t; return; }
     this.clock.receive(t);
     this.queue.push(...items);
     if (items.some((i) => i[0] === 'o')) this.clock.last = true;
@@ -148,10 +158,11 @@ export class LiveView {
 
   /**
    * Schreibt die Anzeige um dt Sekunden fort. pitch ist die Spielfeldansicht.
-   * emit(kind, data): 'events' Liste · 'pause' Sekunden (0: weiter) · 'side' · 'over'
+   * emit(kind, data): 'events' Liste · 'ask' Szene oder null · 'pause' Sekunden (0: weiter) · 'side' · 'over'
    */
   advance(dt, pitch, emit) {
     const t = this.clock.advance(dt);
+    if (this.ask !== this.asked) { this.asked = this.ask; emit('ask', this.ask); }
     for (let guard = 0; guard < 400; guard++) {
       const next = this.queue[0], due = next && next[1] <= t, c = this.cur;
       if (due && next[0] !== 'm') { this._info(this.queue.shift(), emit); continue; }
@@ -176,7 +187,7 @@ export class LiveView {
     else if (kind === 'f') m.setFit(v[0]);
     else if (kind === 's') m.s.forEach((s, i) => { s.st = unpackStats(v[0][i]); });
     else if (kind === 'e') { if (this.cur?.ev.length) emit('events', this.cur.ev); this.cur = null; emit('events', m.events(v[0])); }
-    else if (kind === 'h') { this.pause = v[0]; emit('pause', v[0]); }
-    else if (kind === 'o') { if (this.cur?.ev.length) emit('events', this.cur.ev); this.cur = null; m.over = true; m.half = 2; emit('over'); }
+    else if (kind === 'h') { this.pause = v[0]; if (v[1]) this.kind = v[1]; emit('pause', v[0]); }
+    else if (kind === 'o') { if (this.cur?.ev.length) emit('events', this.cur.ev); this.cur = null; m.over = true; if (m.half < 2) m.turn(2); emit('over'); }
   }
 }

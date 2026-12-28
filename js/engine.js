@@ -6,6 +6,7 @@
 
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
 const L = 105, W = 68, CLOCK = 11.5;         // 1 Ansichtssekunde = 11,5 Spielsekunden
+const HALF = [0, 45, 90, 105, 120];             // letzte Minute jedes Abschnitts; Abschnitt 5 und 6 sind das Elfmeterschießen
 const PUSH = { TW: 0, IV: 3, LV: 11, RV: 11, DM: 5, ZM: 8, OM: 7, LA: 7, RA: 7, ST: 5 };
 const CAP = { TW: 14, IV: 50, LV: 84, RV: 84, DM: 70, ZM: 86, OM: 95, LA: 98, RA: 98, ST: 99 };
 
@@ -40,21 +41,22 @@ function bestBench(players, xi, n = 9) {
   return gk ? [gk, ...out] : out;
 }
 
-/* t: {id, form, tac, xi:[Spieler|null], bench:[Spieler], human, auto} */
+/* t: {id, form, tac, xi:[Spieler|null], bench:[Spieler], human, auto, mom}. ko: Bei Gleichstand gibt es Verlängerung und Elfmeterschießen. */
 class Match {
-  constructor(home, away) {
+  constructor(home, away, ko) {
+    this.ko = !!ko; this.askN = 0;
     this.s = [home, away].map((t, i) => this.makeSide(t, i));
     this.clock = 0; this.half = 1; this.over = false; this.poss = 0; this.goals = [];
-    this.add = [rint(40, 150), rint(110, 300)];
+    this.add = [rint(40, 150), rint(110, 300), rint(10, 70), rint(20, 110)];
     this.first = Math.random() < .5 ? 0 : 1; this.last = null; this.st = 'kick'; this.poss = this.first;
     this.ball = { x: L / 2, y: W / 2 }; this.h = null; this.tickN = 0; this.log = [];
-    this.pens = null;
+    this.pens = null; this.so = '';            // Elfmeterschießen: Treffer je Seite und Zwischenstand als Text
     for (const s of this.s) for (const m of s.on) { const [x, y] = this.abs(s, this.kickX(m), m.sy); m.x = m.px = x; m.y = m.py = y; }
     this.refresh();
   }
   makeSide(t, i) {
     const side = { id: t.id, i, form: t.form, tac: { ...t.tac }, human: !!t.human, auto: t.auto !== false, g: 0, subs: 5, on: [], bench: [], off: [],
-      st: { sh: 0, sot: 0, xg: 0, pos: 0, pa: 0, pok: 0, co: 0, fo: 0, of: 0, ye: 0, re: 0, tk: 0 }, pendingInj: null, managed: 0 };
+      st: { sh: 0, sot: 0, xg: 0, pos: 0, pa: 0, pok: 0, co: 0, fo: 0, of: 0, ye: 0, re: 0, tk: 0 }, pendingInj: null, managed: 0, mo: 1, mom: !!t.mom, ask: null, asks: 0, askAt: 0, did: [], talked: '', taker: null, slow: 0 };
     const slots = FORMATIONS[t.form];
     t.xi.forEach((p, k) => { if (p) side.on.push(this.mp(p, slots[k], k, 0)); });
     side.bench = t.bench.map(p => this.mp(p, slots[0], -1, null));
@@ -72,19 +74,22 @@ class Match {
   refresh() {
     for (const s of this.s) s.nst = s.on.filter(m => m.pos === 'ST').length;
     for (const s of this.s) for (const m of s.on) {
-      const f = fam(m.p.pos, m.pos) * (.72 + .28 * m.fit / 100) * (.94 + .12 * m.p.mor / 100) * (s.i ? .988 : 1.016) * (m.inj ? .7 : 1);
+      const f = fam(m.p.pos, m.pos) * (.72 + .28 * m.fit / 100) * (.94 + .12 * m.p.mor / 100) * (s.i ? .988 : 1.016) * (m.inj ? .7 : 1) * s.mo;
       // Zur Mitte gestaucht, damit auch der Außenseiter Chancen hat
       for (let i = 0; i < 7; i++) m.e[i] = 60 + (m.p.a[i] * f * 1.06 - 60) * .56;
-      if (m.pos === 'TW' && m.p.pos !== 'TW') m.e[GKP] = Math.min(m.e[GKP], 12);
+      if (m.pos === 'TW' && m.p.pos !== 'TW') m.e[GKP] = Math.min(m.e[GKP], 12); if (m.calm) m.e[DEF] -= 5;
     }
   }
-  minute() { return this.half === 1 ? Math.min(45, Math.floor(this.clock / 60) + 1) : Math.min(90, Math.floor(this.clock / 60) + 1); }
+  minute() { return Math.min(HALF[Math.min(this.half, 4)], Math.floor(this.clock / 60) + 1); }
   minuteText() {
-    const end = this.half === 1 ? 45 : 90, m = Math.floor(this.clock / 60);
+    const end = HALF[Math.min(this.half, 4)], m = Math.floor(this.clock / 60); if (this.half > 4) return '120';
     return m >= end ? `${end}+${m - end + 1}` : String(m + 1);
   }
   gk(s) { return s.on.find(m => m.pos === 'TW') || s.on[0]; }
   event(t, s, m, q, x) { const e = { t, min: this.minuteText(), mn: this.minute(), s: s ? s.i : -1, p: m || null, q: q || null, ...x, sc: [this.s[0].g, this.s[1].g] }; this.ev.push(e); this.log.push(e); return e; }
+
+  /* Ereignis außerhalb eines Schritts, zum Beispiel nach einer Entscheidung am Spielfeldrand */
+  note(t, s, m, q) { const e = this.ev; this.ev = e || []; this.event(t, s, m, q); }
 
   /* ---------- Laufwege ---------- */
   move(dur, opt = {}) {
@@ -114,6 +119,10 @@ class Match {
         else if (opt.pen !== undefined) {
           v = 22; const att = s.i === opt.pen;
           if (m.pos === 'TW') { tx = att ? 10 : .6; ty = 34; } else { tx = att ? 82 - (m.k % 3) * 2 : 23 + (m.k % 3) * 2; ty = 14 + m.k * 4; }
+        }
+        else if (opt.so !== undefined) { // Elfmeterschießen: Schütze und Torwart am Tor, alle anderen am Mittelkreis
+          const att = s.i === opt.so; v = 26;
+          if (m.pos === 'TW') { tx = att ? 86 : .6; ty = att ? 8 : 34; } else { tx = att ? (s.i ? 55 : 49) : (s.i ? 50 : 56); ty = 20 + m.k * 2.7; if (!att) ty = W - ty; }
         }
         else if (opt.party !== undefined && s.i === opt.party && m.pos !== 'TW') { tx = this.rx(s, opt.at.x) + Math.cos(m.k) * 2.5; ty = this.ry(s, opt.at.y) + Math.sin(m.k * 2) * 2.5; v = 11; }
         else if (m.pos === 'TW') { tx = 3.5 + clamp((bx - 45) * .16, 0, 10); ty = 34 + clamp((by - 34) * .16, -4, 4); }
@@ -147,11 +156,42 @@ class Match {
     }
   }
   seg(dur, ball, opt) {
-    this.move(dur, opt); this.clock += dur * CLOCK; this.s[this.poss].st.pos += dur; this.tickN++;
+    this.move(dur, opt); this.tickN++; if (this.half < 5) { this.clock += dur * CLOCK * (this.s[this.poss].slow ? 1.3 : 1); this.s[this.poss].st.pos += dur; }
     if (this.tickN % 12 === 0) this.refresh();
     return { dur, ball: { ...ball, x1: ball.x1 ?? this.ball.x, y1: ball.y1 ?? this.ball.y }, ev: this.ev, h: this.h };
   }
   give(m, s, x, y) { this.poss = s.i; this.h = m; if (x !== undefined) { m.x = clamp(x, .5, L - .5); m.y = clamp(y, .5, W - .5); } this.ball = { x: m.x, y: m.y }; }
+
+  /* Seitenwechsel: Die Ansicht dreht sich mit jedem Abschnitt, deshalb spiegeln sich alle Standorte. */
+  flip(half) { if (half % 2 !== this.half % 2) { for (const s of this.s) for (const m of s.on) { m.x = m.px = L - m.x; m.y = m.py = W - m.y; } this.ball = { x: L - this.ball.x, y: W - this.ball.y }; } this.half = half; }
+  nextHalf(t, half, clock) {
+    this.event(t); this.flip(half); this.clock = clock; this.poss = half % 2 ? this.first : 1 - this.first; this.st = 'kick'; this.h = null; const from = { x0: this.ball.x, y0: this.ball.y }; this.ball = { x: L / 2, y: W / 2 };
+    for (const s of this.s) { s.ask = null; if (t === 'et') s.subs++; for (const m of s.on) m.fit = Math.min(100, m.fit + (t === 'et2' ? 1 : 4)); }
+    this.refresh(); const sg = this.seg(1.2, { ...from, k: 'dead' }, { kick: 1, free: 1 }); this.clock = clock; return sg;
+  }
+  end(from) {
+    this.over = true; this.event('ft'); for (const s of this.s) { s.ask = null; for (const m of s.on) m.to = Math.min(90, this.minute()); }
+    return { dur: .6, ball: { ...from, x1: from.x0, y1: from.y0, k: 'dead' }, ev: this.ev, h: null };
+  }
+
+  /* ---------- Elfmeterschießen ---------- */
+  shootout(from) {
+    this.event('so'); this.pens = [[], []]; this.so = '0:0'; this.st = 'so'; this.h = null; this.soFirst = Math.random() < .5 ? 0 : 1; for (const s of this.s) s.ask = null;
+    this.soList = this.s.map(s => s.on.slice().sort((a, b) => (a.pos === 'TW') - (b.pos === 'TW') || b.e[SHO] * .7 + b.e[TEC] * .3 - a.e[SHO] * .7 - a.e[TEC] * .3)); this.poss = this.soFirst; this.flip(this.poss ? 6 : 5);
+    from = { x0: this.ball.x, y0: this.ball.y }; this.ball = { x: this.poss ? 11 : L - 11, y: 34 }; return this.seg(1.6, { ...from, k: 'dead' }, { so: this.poss, free: 1 });
+  }
+  soStep() {
+    const [a, b] = this.pens, n = a.length + b.length, i = n % 2 ? 1 - this.soFirst : this.soFirst, S = this.s[i];
+    if (this.st === 'so') {
+      this.poss = i; this.flip(i ? 6 : 5); const l = this.soList[i], t = l[this.pens[i].length % l.length], from = { x0: this.ball.x, y0: this.ball.y }; for (const m of S.on) { m.px = m.x; m.py = m.y; }
+      this.ball = { x: i ? 11 : L - 11, y: 34 }; this.h = t; const sg = this.seg(1.9, { ...from, k: 'dead' }, { so: i, free: 1 }); this.give(t, S, i ? 12.2 : L - 12.2, 34); this.ball = { x: i ? 11 : L - 11, y: 34 }; this.st = 'sok'; return sg;
+    }
+    const h = this.h, g = this.gk(this.s[1 - i]), sk = h.e[SHO] * .7 + h.e[TEC] * .3, ok = Math.random() < clamp(.76 * Math.exp((sk - g.e[GKP]) / 150) + (h.p.mor - 60) * .0012, .5, .92), held = !ok && Math.random() < .62;
+    this.pens[i].push(ok ? 1 : 0); this.so = this.pens.map(p => sum(p)).join(':'); if (held) g.sv++; const from = { x0: this.ball.x, y0: this.ball.y }, by = 34 + rnd(-3.2, 3.2);
+    const e = this.event(ok ? 'sogoal' : held ? 'sosave' : 'somiss', S, h, held ? g : null, { how: this.so }); this.ball = { x: i ? (ok ? -1.3 : held ? .8 : -1.6) : L + (ok ? 1.3 : held ? -.8 : 1.6), y: ok || held ? by : by < 34 ? 27 : 41 };
+    this.st = 'so'; const [x, y] = this.pens.map(p => sum(p)), [nx, ny] = this.pens.map(p => p.length), done = Math.max(nx, ny) <= 5 && nx + ny <= 10 ? x > y + 5 - ny || y > x + 5 - nx : nx === ny && x !== y; if (done || (nx === 5 && ny === 5 && x !== y)) this.st = 'soend';
+    return this.seg(.75, { ...from, k: 'shot', arc: 1 }, { so: i, free: 1 });
+  }
 
   /* ---------- Ein Schritt ---------- */
   step() {
@@ -160,15 +200,16 @@ class Match {
     for (const s of this.s) for (const m of s.on) { m.px = m.x; m.py = m.y; }
     const from = { x0: this.ball.x, y0: this.ball.y };
     const calm = this.st === 'open' || this.st === 'kick';
-    if (calm && this.half === 1 && this.clock >= 2700 + this.add[0]) {
-      this.event('ht'); this.half = 2; this.clock = 2700; this.poss = 1 - this.first; this.st = 'kick'; this.h = null; this.ball = { x: L / 2, y: W / 2 };
-      for (const s of this.s) for (const m of s.on) m.fit = Math.min(100, m.fit + 4);
-      const sg = this.seg(1.2, { ...from, k: 'dead' }, { kick: 1, free: 1 }); this.clock = 2700; return sg;
+    if (this.st === 'soend') return this.end(from);
+    if (this.half > 4) return this.soStep();
+    if (calm && this.clock >= HALF[this.half] * 60 + this.add[this.half - 1]) {
+      const level = this.ko && this.s[0].g === this.s[1].g;
+      if (this.half === 1) return this.nextHalf('ht', 2, 2700);
+      if (this.half === 3) return this.nextHalf('et2', 4, 6300);
+      if (!level) return this.end(from);
+      return this.half === 2 ? this.nextHalf('et', 3, 5400) : this.shootout(from);
     }
-    if (calm && this.half === 2 && this.clock >= 5400 + this.add[1]) {
-      this.over = true; this.event('ft'); for (const s of this.s) for (const m of s.on) m.to = 90;
-      return { dur: .6, ball: { ...from, x1: from.x0, y1: from.y0, k: 'dead' }, ev: this.ev, h: null };
-    }
+    for (const s of this.s) if (s.ask && this.minute() > s.ask.mn + 9) s.ask = null; else if (s.human && s.mom) findMoment(this, s);
     for (const s of this.s) if (!s.human || s.auto) this.manage(s);
     const S = this.s[this.poss], O = this.s[1 - this.poss];
     switch (this.st) {
@@ -185,7 +226,7 @@ class Match {
       }
       case 'cornerkick': return this.cross(from, true);
       case 'pen0': {
-        const t = S.on.filter(m => m.pos !== 'TW').sort((a, b) => b.e[SHO] - a.e[SHO])[0] || S.on[0];
+        const t = S.taker && S.on.includes(S.taker) ? S.taker : S.on.filter(m => m.pos !== 'TW').sort((a, b) => b.e[SHO] - a.e[SHO])[0] || S.on[0]; S.taker = S.ask = null;
         this.ball = { x: S.i ? 11 : L - 11, y: 34 }; this.h = t;
         const sg = this.seg(1.8, { ...from, k: 'dead' }, { pen: S.i, free: 1 }); this.give(t, S, S.i ? 12.2 : L - 12.2, 34); this.ball = { x: S.i ? 11 : L - 11, y: 34 }; this.st = 'pen'; return sg;
       }
@@ -308,7 +349,7 @@ class Match {
   shoot(from, o) {
     const S = this.s[this.poss], O = this.s[1 - this.poss], h = this.h, g = this.gk(O), hx = this.rx(S, this.ball.x), hy = this.ry(S, this.ball.y);
     const sk = o.head ? h.e[PHY] * .5 + h.e[SHO] * .5 : o.pen ? h.e[SHO] * .8 + h.e[TEC] * .2 : o.fk ? h.e[TEC] * .5 + h.e[SHO] * .5 : h.e[SHO] * .75 + h.e[TEC] * .25;
-    let x = o.pen ? .77 : o.fk ? .055 : this.xg(hx, hy, o.pr) * (o.head ? 1.05 : 1);
+    let x = o.pen ? .77 + (h.p.mor - 62) * .0012 : o.fk ? .055 : this.xg(hx, hy, o.pr) * (o.head ? 1.05 : 1);
     if (!o.pen) { // Verteidiger zwischen Ball und Tor: ein Konter gegen offene Abwehr ist mehr wert als ein Schuss durch viele Beine
       let n = 0; for (const m of O.on) if (m !== g) { const x1 = this.rx(S, m.x), y1 = this.ry(S, m.y), u = clamp((x1 - hx + 1) / Math.max(L - hx, 1), 0, 1); if (x1 > hx - 1 && Math.abs(y1 - (hy + (34 - hy) * u)) < 9) n++; }
       x *= clamp(Math.exp(-.13 * (n - 3.2)), .4, 1.7);
@@ -361,12 +402,12 @@ class Match {
     O.st.fo++; d.fo++; const pen = hx > 88.5 && hy > 14 && hy < 54;
     if (pen && Math.random() < .84) { this.freeBall = true; return this.seg(.6, { ...from, k: 'run' }); } // Schiri lässt laufen
     this.event('foul', O, d, h, { pen }); const hard = O.tac.hard;
-    if (Math.random() < .115 + hard * .0014 + (pen ? .25 : 0)) {
+    if (Math.random() < (.115 + hard * .0014 + (pen ? .25 : 0)) * (d.calm ? .4 : 1)) {
       if (Math.random() < .012 + hard * .0003) this.red(O, d, false);
       else { d.yel++; O.st.ye++; if (d.yel === 2) this.red(O, d, true); else this.event('yellow', O, d); }
     }
     this.injury(h, .008, hard);
-    if (pen) { this.event('pen', S, h); this.st = 'pen0'; this.poss = S.i; return this.seg(1.1, { ...from, k: 'dead' }); }
+    if (pen) { this.event('pen', S, h); askPenalty(this, S); this.st = 'pen0'; this.poss = S.i; return this.seg(1.1, { ...from, k: 'dead' }); }
     this.freeBall = true; const gd = hyp(L - hx, hy - 34); if (gd < 27 && gd > 16 && Math.abs(hy - 34) < 17 && Math.random() < .6) this.st = 'fk';
     if (!S.on.includes(h)) this.give(this.nearest(S, h.x, h.y), S);
     return this.seg(1.2, { ...from, k: 'dead' });
@@ -374,8 +415,9 @@ class Match {
   red(s, m, second) { m.red = second ? 2 : 1; s.st.re++; m.to = this.minute(); s.on = s.on.filter(q => q !== m); s.off.push(m); this.event('red', s, m, null, { second }); if (m.pos === 'TW' && !s.human) this.gkFix(s); }
   injury(m, p, hard) {
     if (Math.random() > p * (.6 + hard * .01) * (1.6 - m.fit * .008)) return; const s = this.s.find(q => q.on.includes(m)); if (!s || m.inj) return;
-    let r = Math.random() * sum(INJ_W), k = 0; while ((r -= INJ_W[k]) > 0) k++; const I = INJURIES[k]; m.inj = [I[0], rint(I[1], I[2])]; this.event('inj', s, m); s.pendingInj = m; this.refresh();
+    let r = Math.random() * sum(INJ_W), k = 0; while ((r -= INJ_W[k]) > 0) k++; const I = INJURIES[k]; this.hurtNow(m, I[0], rint(I[1], I[2]));
   }
+  hurtNow(m, n, w) { const s = this.s.find(q => q.on.includes(m)); m.inj = [n, w]; this.note('inj', s, m); s.pendingInj = m; this.refresh(); }
 
   /* ---------- Wechsel und Taktik ---------- */
   sub(s, out, inn) {
@@ -383,7 +425,7 @@ class Match {
     s.subs--; const i = s.on.indexOf(out); Object.assign(inn, { k: out.k, pos: out.pos, sx: out.sx, sy: out.sy, from: this.minute(), x: L / 2 + (s.i ? 3 : -3), y: .3 }); inn.px = inn.x; inn.py = inn.y;
     s.on[i] = inn; s.bench = s.bench.filter(m => m !== inn); out.to = this.minute(); s.off.push(out); if (this.h === out) { this.h = inn; inn.x = inn.px = out.x; inn.y = inn.py = out.y; }
     if (this.last === out) this.last = null; if (s.pendingInj === out) s.pendingInj = null;
-    const ev = this.ev; this.ev = ev || []; this.event('sub', s, inn, out); this.refresh(); return true;
+    this.note('sub', s, inn, out); this.refresh(); return true;
   }
   swap(a, b) { for (const k of ['k', 'pos', 'sx', 'sy']) [a[k], b[k]] = [b[k], a[k]]; this.refresh(); }
   setForm(s, form) {
@@ -394,9 +436,9 @@ class Match {
   bestSub(s, m) { return s.bench.filter(b => !b.inj && (m.pos === 'TW') === (b.p.pos === 'TW')).sort((a, b) => strAt(b.p, m.pos) * (.72 + .28 * b.fit / 100) - strAt(a.p, m.pos) * (.72 + .28 * a.fit / 100))[0]; }
   manage(s) { // Co-Trainer beziehungsweise gegnerische Bank
     if (s.pendingInj) { const m = s.pendingInj; s.pendingInj = null; if (s.on.includes(m)) { const b = this.bestSub(s, m); if (b && s.subs) this.sub(s, m, b); } }
-    const mn = this.half === 2 ? this.minute() : 0, stage = mn >= 80 ? 3 : mn >= 70 ? 2 : mn >= 58 ? 1 : 0;
+    const mn = this.half > 1 && this.half < 5 ? this.minute() : 0, stage = mn >= 100 ? 4 : mn >= 80 ? 3 : mn >= 70 ? 2 : mn >= 58 ? 1 : 0;
     if (stage <= s.managed) return; s.managed = stage;
-    const diff = s.g - this.s[1 - s.i].g, n = stage === 1 ? 2 : stage === 2 ? 2 : 1;
+    const diff = s.g - this.s[1 - s.i].g, n = stage === 1 || stage === 2 ? 2 : 1;
     const c = s.on.filter(m => m.pos !== 'TW').map(m => { const b = this.bestSub(s, m); return b ? { m, b, v: strAt(b.p, m.pos) * (.72 + .28 * b.fit / 100) - strAt(m.p, m.pos) * (.72 + .28 * m.fit / 100) + (m.yel ? 1.5 : 0) } : null; }).filter(Boolean).sort((a, b) => b.v - a.v);
     let k = 0; for (const q of c) { if (k >= n || !s.subs) break; if (q.v > -2.5 && s.bench.includes(q.b)) { this.sub(s, q.m, q.b); k++; } }
     if (!s.human) { const t = s.tac; if (diff < 0) { t.ment = clamp(t.ment + 14, 0, 92); t.press = clamp(t.press + 8, 0, 90); t.tempo = clamp(t.tempo + 8, 0, 90); } else if (diff > 0 && stage > 1) { t.ment = clamp(t.ment - 12, 12, 100); t.line = clamp(t.line - 8, 10, 100); } }

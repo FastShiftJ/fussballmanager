@@ -1,7 +1,7 @@
 // Sitzung des Gastgebers: führt die maßgebliche Welt, prüft Anfragen aller Trainer, rechnet die Spiele und verteilt
 // Änderungen. Mitspieler sehen nur, was hier entschieden wurde. Mit Anzeige und Netz spricht die Klasse nur über send().
 /* global G, CUR, as, each, human, mgrOf, newWorld, newManager, startJob, takeJob, jobOffers, newSeason, playDay, dayFixtures, matchFor, refill,
-   autoLineup, cleanLineup, runCmd, cleanTac, NEGS, FORM_KEYS, PRESETS, SPEEDS, CLUBS, clamp */
+   autoLineup, cleanLineup, runCmd, cleanTac, halftimeTalk, decide, NEGS, FORM_KEYS, PRESETS, SPEEDS, CLUBS, clamp */
 import { LiveView } from './liveView.js';
 import { packEvent, packFit, packManager, packMove, packSide, packStats, PLAN_KEYS, sideMark, WorldSync } from './codec.js';
 
@@ -9,15 +9,20 @@ const SEND = 0.1;                // Sekunden zwischen zwei Lagemeldungen eines S
 const URGENT = 0.045;            // schneller, wenn etwas passiert ist
 const KICKOFF = 3;               // Vorlauf bis zum Anpfiff
 const GOAL = 2.3;                // Jubel nach einem Tor
+const ASK = 14;                  // so lange wartet eine Szene am Spielfeldrand auf Antwort
+const PENALTY = 6;               // so lange darf die Wahl des Elfmeterschützen das Spiel aufhalten
 const BACK_STEPS = 140;          // Schritte der übrigen Partien je Takt
 const LATE = ['neg', 'bid', 'negend', 'job'];                       // zwischen zwei Saisons noch möglich
 const GONE = { err: 'Das ist gerade nicht möglich.' };
 
 /** Ein Spiel mit mindestens einem Menschen: rechnet Zug für Zug im gemeinsamen Tempo und sammelt, was zu melden ist. */
 class LiveMatch {
-  constructor(f) {
-    this.f = f;
-    this.m = matchFor(f);
+  constructor({ f, lg, cup }) {
+    Object.assign(this, { f, lg, cup });
+    this.m = matchFor(f, cup);
+    this.kind = '';              // welche Pause gerade läuft: ht, et oder so
+    this.asked = [null, null];   // zuletzt gemeldete Szene je Seite
+    this.askT = [0, 0];
     this.t = 0;                  // Sekunden seit Beginn der Übertragung
     this.end = KICKOFF;          // Ende des laufenden Zugs
     this.items = [];
@@ -57,17 +62,26 @@ class LiveMatch {
       this._info('h', this.t, 0);
     }
     for (let n = 0; !m.over && this.end <= this.t && n < 60; n++) {
+      this.hold = 0;
       const at = this.end, g = m.step(), len = g.dur / speed;
       this.sides(at);
       this.items.push(packMove(m, g, at, len));
       this.end = at + len;
       if (g.goal !== undefined) { this.end += GOAL / Math.max(1, speed / 3); this.urgent = true; }
-      if (g.ev.some((e) => e.t === 'ht')) {
-        this.pause = Math.round(Math.min(20, 6 + 40 / speed));
+      const rest = g.ev.find((e) => e.t === 'ht' || e.t === 'et' || e.t === 'so');
+      if (rest) {
+        this.kind = rest.t;
+        this.pause = rest.t === 'ht' ? Math.round(Math.min(20, 6 + 40 / speed)) : 6;
         this.pauseEnd = this.end + this.pause;
-        this._info('h', this.end, this.pause);
+        this._info('h', this.end, this.pause, this.kind);
         break;
       }
+      if (m.s.some((s) => s.ask?.k === 'elfer')) { this.hold = this.end; this.end += PENALTY; break; }
+    }
+    for (const s of m.s) {
+      if (s.ask !== this.asked[s.i]) { this.asked[s.i] = s.ask; this.askT[s.i] = this.t; this.onAsk?.(s); }
+      // Im Mehrspieler läuft die Partie weiter; wer nicht antwortet, überlässt es dem Co-Trainer
+      if (s.ask && this.t - this.askT[s.i] > ASK) { s.ask = this.asked[s.i] = null; this.onAsk?.(s); }
     }
     if (this.t >= this.statT) {
       this.statT = this.t + 0.7;
@@ -82,6 +96,7 @@ class LiveMatch {
   skip() {
     const { m } = this, list = [];
     if (this.done) return;
+    for (const s of m.s) { s.mom = false; s.ask = null; }
     while (!m.over) list.push(...m.step().ev);
     this.end = this.t;
     if (list.length) this._info('e', this.end, list.map(packEvent));
@@ -97,16 +112,18 @@ class LiveMatch {
 
   /** Ausgangszustand für einen Teilnehmer, zum Anpfiff oder beim Wiedereinstieg. */
   start(club, others) {
-    const { m } = this, me = m.s.findIndex((s) => s.id === club);
+    const { m } = this, me = Math.max(0, m.s.findIndex((s) => s.id === club)), watch = !this.f.slice(0, 2).includes(club);
     return {
+      watch, cup: this.cup, so: m.so, pk: this.kind,
       f: this.f.slice(0, 2), me, t: this.t, kick: KICKOFF, half: m.half, clock: Math.round(m.clock), score: m.s.map((s) => s.g), sides: m.s.map(packSide),
-      stats: packStats(m), fit: packFit(m), tac: m.s[me].tac, auto: m.s[me].auto, log: m.log.map(packEvent), pause: this.pause, others: others.map((o) => [o.lg, o.f.slice(0, 2)]),
+      stats: packStats(m), fit: packFit(m), tac: watch ? {} : m.s[me].tac, auto: watch || m.s[me].auto, talked: watch ? '' : m.s[me].talked, log: m.log.map(packEvent), pause: this.pause, ask: watch ? null : m.s[me].ask, others: others.map((o) => [o.lg, o.f.slice(0, 2)]),
     };
   }
 
   /** Noten der eigenen Mannschaft: [Spieler, Note, Tore, Vorlagen] */
   grades(club) {
     const s = this.side(club);
+    if (!s) return [];
     return [...s.on, ...s.off].map((q) => [q.id, this.m.grade(q), q.g, q.a]).sort((a, b) => a[1] - b[1]);
   }
 }
@@ -175,7 +192,7 @@ export class HostSession {
         if (m.since !== G.season) startJob(G.me);                    // inzwischen läuft eine neue Saison mit neuen Zielen
         else { G.offers = []; cleanLineup(true); }
       });
-      if (mine) Object.assign(mine.side(m.me), { human: true, auto: m.auto });
+      if (mine) Object.assign(mine.side(m.me), { human: true, auto: m.auto, mom: true });
     } else {
       if (!this.free(club)) return 'Wähle zuerst einen freien Verein.';
       this._hire(id, name, club);
@@ -210,7 +227,7 @@ export class HostSession {
     Object.assign(m, { bot: true, pid: -1, since: G.season });
     Object.assign(c, { form: m.form, tac: { ...m.tac } });
     G.deals = G.deals.filter((d) => d.from !== m.me && d.to !== m.me);
-    for (const l of this.live) { const s = l.side(m.me); if (s) Object.assign(s, { human: false, auto: true }); }
+    for (const l of this.live) { const s = l.side(m.me); if (s) Object.assign(s, { human: false, auto: true, mom: false, ask: null }); }
     if (this.phase !== 'live') refill(m.me);
     this._humans();
     this.sync();
@@ -300,6 +317,16 @@ export class HostSession {
     }
     if (!l || l.done) return GONE;
     const { m } = l, s = l.side(own.me), on = (q) => s.on.find((p) => p.id === q);
+    if (name === 'mtalk') { const t = halftimeTalk(m, s, args[0]); return t ? { msg: t } : GONE; }
+    if (name === 'mans') {
+      m.ev = [];
+      const t = decide(m, s, args[0], args[1]), ev = m.ev.splice(0);
+      l.asked[s.i] = s.ask;
+      if (l.hold) { l.end = Math.max(l.hold, l.t); l.hold = 0; }
+      if (ev.length) l._info('e', l.t, ev.map(packEvent));
+      l.sides();
+      return t ? { msg: t, tac: s.tac } : GONE;
+    }
     if (name === 'mgo') { this.goes.add(id); this.state(); return {}; }
     if (name === 'mtac') { s.tac = cleanTac(args[0], s.tac); return {}; }
     if (name === 'mauto') { s.auto = !!args[0]; return {}; }
@@ -357,7 +384,8 @@ export class HostSession {
     this.deadline = 0;
     this.skips.clear();
     this.goes.clear();
-    this.live = dayFixtures(true).map((o) => Object.assign(new LiveMatch(o.f), { lg: o.lg }));
+    this.live = dayFixtures(true).map((o) => new LiveMatch(o));
+    for (const l of this.live) l.onAsk = (s) => { for (const id of this._players(l)) if (this.manager(this.index(id)).me === s.id) this._post(id, ['q', s.ask]); };
     this.back = dayFixtures(false);
     this.backAt = 0;
     this.goals = new Map();
@@ -370,7 +398,7 @@ export class HostSession {
   _others(l) { return [...this.live.filter((q) => q !== l), ...this.back].filter((o) => o.lg === l.lg); }
 
   _sendLive(id) {
-    const { me } = this.manager(this.index(id)), l = this.live.find((q) => q.f.includes(me));
+    const { me } = this.manager(this.index(id)), l = this.live.find((q) => q.f.includes(me)) || this.live[0];   // ohne eigenes Pokalspiel: zuschauen
     const start = l.start(me, this._others(l));
     // Was schon gesammelt, aber noch nicht verschickt ist, steckt bereits im Ausgangszustand
     this._flush(l);
@@ -385,8 +413,12 @@ export class HostSession {
     else this.view?.receive(JSON.parse(JSON.stringify(msg)));
   }
 
+  _players(l) { return this.active.filter((id) => l.f.includes(this.manager(this.index(id)).me)); }
+
+  /** Spieler und, an Pokaltagen, alle ohne eigenes Spiel. */
   _watchers(l) {
-    return this.active.filter((id) => l.f.includes(this.manager(this.index(id)).me));
+    const own = this._players(l);
+    return l === this.live[0] ? [...own, ...this.active.filter((id) => !this.live.some((q) => q.f.includes(this.manager(this.index(id)).me)))] : own;
   }
 
   /** Tore der übrigen Partien dieser Liga; ohne all nur, was sich geändert hat. */
@@ -412,7 +444,7 @@ export class HostSession {
   _background(steps) {
     while (steps > 0 && this.backAt < this.back.length) {
       const o = this.back[this.backAt];
-      o.m ||= matchFor(o.f);
+      o.m ||= matchFor(o.f, o.cup);
       if (o.m.over) { this.backAt++; continue; }
       o.m.step();
       steps--;
@@ -427,7 +459,7 @@ export class HostSession {
       return;
     }
     const speed = SPEEDS[this.options.sp];
-    for (const l of this.live) l.advance(dt, speed, l.pause && this._watchers(l).every((id) => this.goes.has(id)));
+    for (const l of this.live) l.advance(dt, speed, l.pause && this._players(l).every((id) => this.goes.has(id)));
     this._background(BACK_STEPS * Math.max(1, dt / 0.05));
     this.sinceSend += dt;
     const over = this.live.every((l) => l.done);
@@ -440,7 +472,7 @@ export class HostSession {
 
   _endDay() {
     this._background(Infinity);
-    const { live } = this, grades = new Map(this.active.map((id) => { const { me } = this.manager(this.index(id)); return [id, live.find((l) => l.f.includes(me)).grades(me)]; }));
+    const { live } = this, grades = new Map(this.active.map((id) => { const { me } = this.manager(this.index(id)); return [id, live.find((l) => l.f.includes(me))?.grades(me) || []]; }));
     const res = playDay([...live, ...this.back]);
     for (const m of G.men) if (m.bot && !human(m.me)) refill(m.me);
     this.live = [];

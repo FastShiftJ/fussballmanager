@@ -49,6 +49,7 @@ const CMD = {
   noyouth(id) { G.youth = G.youth.filter(p => p.id !== id); return {}; },
   sponsor(i) { if (!whole(i, 0, 2) || !G.fin.spo[i]) return GONE; chooseSponsor(i); return { msg: 'Vertrag unterschrieben.' }; },
   build(k, i) { if (k === 's' ? !whole(i, 0, 3) : !Object.hasOwn(FAC, k)) return GONE; const e = build(k, i); return e ? { err: e } : {}; },
+  press(i) { if (!G.press || !G.press.q || !whole(i, 0, 2)) return GONE; return answerPress(i); },
   job(c) { if (!G.sacked || !G.jobs.includes(c)) return GONE; if (human(c)) { G.jobs = G.jobs.filter(q => q !== c); if (!G.jobs.length) G.jobs = jobOffers(); return { err: 'Diesen Verein hat gerade jemand anderes übernommen.' }; } NEGS.delete(G.me); takeJob(c); return {}; },
 
   /* Transfers zwischen Mitspielern: Gebot, Gegenforderung, Einigung. G.deals gibt es nur beim Gastgeber. */

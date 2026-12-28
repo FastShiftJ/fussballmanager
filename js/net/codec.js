@@ -3,7 +3,7 @@
 /* global G, CLUBS, FORMATIONS, FORM_KEYS, TACTICS, CMD, MGR_KEYS, WEEKS, rosterChanged */
 
 /** Muss bei Gastgeber und Mitspielern gleich sein. Bei jeder Änderung am Protokoll erhöhen. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** Kurzfassung der Spielversion; unterschiedliche Stände würden Vereine, Formationen oder Befehle vertauschen. */
 export const versionMark = () => [PROTOCOL, CLUBS.length, FORM_KEYS.length, TACTICS.length, Object.keys(CMD).length, WEEKS].join('.');
@@ -42,7 +42,7 @@ export class WorldSync {
     const out = [];
     G.clubs.forEach((c, i) => out.push([`c${i}`, packClub(c)]));
     G.fx.forEach((l, i) => l.forEach((day, d) => out.push([`f${i}.${d}`, JSON.stringify(day)])));
-    for (const k of ['season', 'md', 'lg', 'phaseEnd', 'humans']) out.push([k, JSON.stringify(G[k] ?? null)]);
+    for (const k of ['season', 'md', 'lg', 'phaseEnd', 'humans', 'cup']) out.push([k, JSON.stringify(G[k] ?? null)]);
     return out;
   }
 
@@ -97,7 +97,7 @@ export function applyWorld(w, d) {
 
 // ---------------------------------------------------------------- Bereich eines Trainers
 
-export const OWN_KEYS = [...'me mgr form tac auto xi bench train talk fin board offers youth sacked jobs news hist end lastRes'.split(' '), 'deals'];
+export const OWN_KEYS = [...'me mgr form tac auto xi bench train talk fin board offers youth sacked jobs news hist end lastRes press'.split(' '), 'deals'];
 export const PLAN_KEYS = ['form', 'tac', 'auto', 'xi', 'bench', 'train'];
 
 /** Felder eines Trainers als JSON je Schlüssel. m ist G oder ein Eintrag aus G.men. */

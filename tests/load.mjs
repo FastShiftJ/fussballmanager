@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const read = (f) => readFileSync(new URL(`../js/${f}`, import.meta.url), 'utf8');
-vm.runInThisContext(['data.js', 'engine.js', 'world.js', 'commands.js'].map((f) => read(f).replace("'use strict';", '')).join('\n') + '\nconst SPEEDS = [.5, 1, 2, 3, 5, 9, 18];');
+vm.runInThisContext(['data.js', 'engine.js', 'world.js', 'cup.js', 'moments.js', 'press.js', 'goals.js', 'commands.js'].map((f) => read(f).replace("'use strict';", '')).join('\n') + '\nconst SPEEDS = [.5, 1, 2, 3, 5, 9, 18];');
 
 /** Führt Code in der Welt dieses Prozesses aus, zum Beispiel ev('G.md'). */
 export const ev = (code) => vm.runInThisContext(code);
