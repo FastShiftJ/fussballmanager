@@ -1,6 +1,6 @@
 // Mehrspieler in echten Browsern über den lokalen Vermittler. Vorher in einem zweiten Fenster: npm run dev
 // Braucht Playwright (npm install --no-save playwright). Aufruf: node tests/browser.mjs <Teil> [Adresse]
-// Teile: ws · http · poll · stumm · vier · tab · handy
+// Teile: ws · http · poll · stumm · vier · tab · handy · pokal
 import { createRequire } from 'node:module';
 const { chromium, devices } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
 
@@ -283,6 +283,47 @@ try {
     await wide('spiel');
     await go(g, 'lt:wechsel');
     await wide('wechsel');
+  } else if (part === 'pokal') {
+    // Pokaltag: Anna spielt, Ben hat frei und schaut auf dem Handy zu
+    const h = await host('Anna', 'ws'), g = await guest('Ben', 'http', h, { ...devices['iPhone 13'], viewport: { width: 375, height: 667 } });
+    await club(h, 20); await club(g, 0);
+    await until(h, () => __fm.net.canStart);
+    await go(h, 'mpstart');
+    await until(g, () => __fm.G?.me === 0);
+    await h.evaluate(() => { const C = __fm.G.cup, out = (c) => { const f = C.cur.find((q) => q[0] === c || q[1] === c); if (f) { const k = C.bye.findIndex((x) => x !== 20 && x !== 0); [f[f.indexOf(c)], C.bye[k]] = [C.bye[k], c]; } }; out(0); if (!C.cur.some((q) => q[0] === 20 || q[1] === 20)) { C.cur[0][0] = [20, C.bye.splice(C.bye.indexOf(20), 1, C.cur[0][0])][0]; } C.days = [0, 8, 13, 19, 25, 31]; __fm.net.session.sync(); });
+    check(await until(g, () => /Dein Team hat frei/.test(document.body.textContent)), 'Ben sieht, dass er frei hat');
+    await shot(g, 'frei');
+    await h.evaluate(() => { __fm.G.press.q = { k: 'serie', a: { n: 3 } }; __fm.A.go('home'); });
+    await go(h, 'press:2');
+    check(await until(h, () => __fm.G.press.res && !__fm.G.press.q), 'Presse im Mehrspieler');
+    await ready(h); await g.locator('header [data-do="ready"]').tap();
+    check(await live(g) && await g.evaluate(() => __fm.live.watch && !document.querySelector('[data-do="lt:taktik"]')), 'Ben schaut zu, ohne Taktik und Wechsel');
+    await fast(h);
+    // Szene beim Gastgeber
+    await h.evaluate(() => { const l = __fm.net.session.live[0], s = l.side(20); s.ask = { n: ++l.m.askN, k: 'front', mn: l.m.minute(), t: 'Die Zeit läuft euch davon', x: 'Probe', p: 0, o: [['Alles nach vorn', 'x'], ['Lange Bälle', 'y'], ['Geduldig bleiben', 'z']] }; });
+    await go(h, 'ans:0');
+    check(await until(h, () => { const s = __fm.net.session.live[0].side(20); return !s.ask && s.tac.ment === 95; }), 'Szene beantwortet');
+    // Gleichstand erzwingen bis zum Elfmeterschießen
+    await h.evaluate(() => { const m = __fm.net.session.live[0].m; window.gleich = setInterval(() => { if (m.half < 5) m.s[0].g = m.s[1].g = Math.max(m.s[0].g, m.s[1].g); }, 5); });
+    for (const k of ['ht', 'et', 'so']) {
+      check(await until(g, (x) => __fm.live.msg === x, k, 40000), { ht: 'Halbzeit', et: 'Verlängerung', so: 'Elfmeterschießen' }[k]);
+      await until(h, (x) => __fm.live.msg === x, k);
+      if (k === 'ht') { await go(h, 'speech:ruhig'); check(await until(h, () => __fm.net.session.live[0].side(20).talked === 'ruhig'), 'Ansprache'); }
+      if (k === 'so') await h.locator('#spd').fill('3');
+      await go(h, 'mgo');
+    }
+    check(await until(g, () => __fm.live.pens?.flat().length > 3), 'Ben sieht die Elfmeter');
+    await shot(g, 'elfer');
+    await fast(h);
+    check(await until(g, () => __fm.live.ended && __fm.live.feed.result, null, 40000), 'Abpfiff bei Ben');
+    await until(h, () => __fm.live.ended && __fm.live.feed.result);
+    const [a, b] = await Promise.all([h, g].map((p) => p.evaluate(() => __fm.live.pens.map((l) => l.filter(Boolean).length).join(':'))));
+    check(a === b && await h.evaluate((x) => __fm.G.cup.old[0].some((f) => f[4] === x), a), `Elfmeterschießen überall ${a}`);
+    await go(g, 'done');
+    await go(h, 'done');
+    await go(h, 'close');
+    await same([h, g], 'Gleiche Welt nach dem Pokal');
+    check(await g.evaluate(() => Object.keys(localStorage).every((k) => !/slot|meta|profil/.test(k))), 'Nichts gespeichert');
   }
   check(!errors.length, `Keine Skriptfehler ${errors.slice(0, 4).join(' | ')}`);
 } catch (e) {

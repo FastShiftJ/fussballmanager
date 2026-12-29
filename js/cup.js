@@ -17,7 +17,8 @@ function drawCup(ids) {
 }
 const cupDue = () => !!G.cup && !G.phaseEnd && G.cup.cur.length > 0 && G.md < WEEKS && G.md >= G.cup.days[G.cup.r];
 /* Eigener Spieltag nur, wenn ein Mensch mitspielt. Sonst läuft die Runde neben dem nächsten Ligaspieltag mit. */
-const cupDay = () => cupDue() && G.cup.cur.some(f => human(f[0]) || human(f[1]));
+const byMan = c => human(c) || !!G.humans && G.humans.some(h => h.c === c);      // Mitspieler kennen die anderen Trainer nur aus G.humans
+const cupDay = () => cupDue() && G.cup.cur.some(f => byMan(f[0]) || byMan(f[1]));
 const cupFix = c => G.cup && G.cup.cur.find(f => f[0] === c || f[1] === c) || null;
 const cupWinner = f => f[2] < 0 ? -1 : f[2] !== f[3] ? f[f[2] > f[3] ? 0 : 1] : (([a, b]) => f[+a > +b ? 0 : 1])(f[4].split(':'));
 const cupAlive = c => !!G.cup && (G.cup.win === c || !!cupFix(c) || G.cup.bye.includes(c));

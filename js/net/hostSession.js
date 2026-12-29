@@ -74,6 +74,7 @@ class LiveMatch {
         this.pause = rest.t === 'ht' ? Math.round(Math.min(20, 6 + 40 / speed)) : 6;
         this.pauseEnd = this.end + this.pause;
         this._info('h', this.end, this.pause, this.kind);
+        this.onRest?.();
         break;
       }
       if (m.s.some((s) => s.ask?.k === 'elfer')) { this.hold = this.end; this.end += PENALTY; break; }
@@ -385,6 +386,8 @@ export class HostSession {
     this.skips.clear();
     this.goes.clear();
     this.live = dayFixtures(true).map((o) => new LiveMatch(o));
+    // „Gleich weiter“ gilt nur für die laufende Pause, nicht auch für die Verlängerung
+    for (const l of this.live) l.onRest = () => { for (const id of this._players(l)) this.goes.delete(id); this.state(); };
     for (const l of this.live) l.onAsk = (s) => { for (const id of this._players(l)) if (this.manager(this.index(id)).me === s.id) this._post(id, ['q', s.ask]); };
     this.back = dayFixtures(false);
     this.backAt = 0;

@@ -1,6 +1,6 @@
 {
   "name": "fussballmanager",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "npm run build && wrangler dev --local",
     "deploy": "npm run build && wrangler deploy",
     "check": "tsc -p worker/tsconfig.json",
-    "test": "node tests/actions.mjs && node tests/multiplayer.mjs"
+    "test": "node tests/rules.mjs && node tests/actions.mjs && node tests/multiplayer.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",

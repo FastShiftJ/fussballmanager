@@ -218,7 +218,7 @@ function playDay(all) {
   });
   week(); G.md++;
   each(() => {
-    if (G.md >= 6 && G.md < WEEKS && G.board.conf < 9) { G.sacked = true; news('verein', 'Der Vorstand hat dich entlassen.'); G.jobs = jobOffers(); } // am letzten Spieltag entscheidet endSeason()
+    if (G.md >= 6 && G.md < WEEKS && G.board.conf < 9) { G.sacked = true; news('verein', 'Der Vorstand hat dich entlassen.'); G.jobs = jobOffers(); if (G.ch) chOver(); } // am letzten Spieltag entscheidet endSeason()
     else if (G.board.conf < 25 && G.md - G.board.warn > 4) { G.board.warn = G.md; news('verein', 'Der Vorstand ist unzufrieden. Es müssen dringend Ergebnisse her.'); }
     cleanLineup(); pressWeek();
   });

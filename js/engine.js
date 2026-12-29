@@ -190,7 +190,7 @@ class Match {
     this.pens[i].push(ok ? 1 : 0); this.so = this.pens.map(p => sum(p)).join(':'); if (held) g.sv++; const from = { x0: this.ball.x, y0: this.ball.y }, by = 34 + rnd(-3.2, 3.2);
     const e = this.event(ok ? 'sogoal' : held ? 'sosave' : 'somiss', S, h, held ? g : null, { how: this.so }); this.ball = { x: i ? (ok ? -1.3 : held ? .8 : -1.6) : L + (ok ? 1.3 : held ? -.8 : 1.6), y: ok || held ? by : by < 34 ? 27 : 41 };
     this.st = 'so'; const [x, y] = this.pens.map(p => sum(p)), [nx, ny] = this.pens.map(p => p.length), done = Math.max(nx, ny) <= 5 && nx + ny <= 10 ? x > y + 5 - ny || y > x + 5 - nx : nx === ny && x !== y; if (done || (nx === 5 && ny === 5 && x !== y)) this.st = 'soend';
-    return this.seg(.75, { ...from, k: 'shot', arc: 1 }, { so: i, free: 1 });
+    return this.seg(.75, { ...from, k: 'shot', arc: 1 }, { so: i });
   }
 
   /* ---------- Ein Schritt ---------- */

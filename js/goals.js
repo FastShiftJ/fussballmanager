@@ -26,8 +26,11 @@ function chSeason(E) {
   if (c.st) news('verein', c.st > 0 ? `Herausforderung „${CHALL[c.k].t}“ geschafft: ${c.s} von 3 Sternen.` : `Herausforderung „${CHALL[c.k].t}“ nicht geschafft.`);
 }
 
+/* Vorzeitiges Ende, zum Beispiel durch eine Entlassung */
+function chOver() { const c = G.ch; if (!c || c.st) return; c.st = c.s ? 1 : -1; news('verein', `Herausforderung „${CHALL[c.k].t}“ beendet: ${c.s} von 3 Sternen.`); }
+
 /* ---------- Erfolge ----------
-   when: 'day' nach einem eigenen Spiel, 'end' am Saisonende, 'act' nach einer Entscheidung. d enthält, was gerade passiert ist. */
+   when: 'day' nach einem eigenen Spiel, 'end' am Saisonende, 'ch' nach einer Herausforderung, 'act' nach einer Entscheidung. d enthält, was gerade passiert ist. */
 const ACH = [
   ['sieg', 'Erster Sieg', 'Gewinne ein Spiel.', 'day', d => d.pts === 3],
   ['hoch', 'Schützenfest', 'Gewinne mit vier Toren Unterschied.', 'day', d => d.g - d.o >= 4],
@@ -56,8 +59,8 @@ const ACH = [
   ['meister', 'Meister', 'Werde Meister der Ersten Liga.', 'end', E => !E.lg && E.rank === 1],
   ['double', 'Double', 'Gewinne Meisterschaft und Pokal in einer Saison.', 'end', E => !E.lg && E.rank === 1 && E.cup === 6],
   ['treue', 'Vereinslegende', 'Bleibe fünf Saisons bei einem Verein.', 'end', E => G.hist.length >= 5 && G.hist.slice(0, 5).every(h => h.c === E.c)],
-  ['stern', 'Herausforderer', 'Schaffe eine Herausforderung.', 'end', () => G.ch && G.ch.st > 0],
-  ['stern3', 'Drei Sterne', 'Schaffe eine Herausforderung mit drei Sternen.', 'end', () => G.ch && G.ch.st > 0 && G.ch.s === 3],
+  ['stern', 'Herausforderer', 'Schaffe eine Herausforderung.', 'ch', () => G.ch && G.ch.st > 0],
+  ['stern3', 'Drei Sterne', 'Schaffe eine Herausforderung mit drei Sternen.', 'ch', () => G.ch && G.ch.st > 0 && G.ch.s === 3],
 ];
 /* Freischaltungen: [Name, nötige Punkte]. Ein Erfolg zählt einen Punkt, jeder Stern einer Herausforderung ebenfalls. Nur Aussehen, kein Vorteil. */
 const LOOKS = {
@@ -65,6 +68,7 @@ const LOOKS = {
   ball: ['Spielball', [['Klassisch', 0], ['Orange', 2], ['Neongelb', 7], ['Gold', 22]]],
   jubel: ['Torjubel', [['Banner', 0], ['Konfetti', 5], ['Bengalos', 12], ['Feuerwerk', 19]]],
 };
+const LOOK = { rasen: 0, ball: 0, jubel: 0 };          // was gerade angezeigt wird
 const PKEY = 'fsj-fm-profil';
 const cleanProfile = o => {
   const p = { a: {}, n: { press: 0, youth: 0 }, ch: {}, look: { rasen: 0, ball: 0, jubel: 0 } }; if (!o || typeof o !== 'object') return p;
